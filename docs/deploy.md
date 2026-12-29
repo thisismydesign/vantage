@@ -16,17 +16,20 @@ Vantage runs on a Supabase project (database, auth, Edge Function) and a Cloudfl
 2. `pnpm run deploy`. The site is `https://<name>.<subdomain>.workers.dev`, where `<name>` is `name` in `app/wrangler.jsonc`.
 3. Optional: add a Custom Domain to the Worker in the Cloudflare dashboard (Settings, Domains & Routes). It is account state, not config, so later deploys keep it.
 
-## CI
+## CI on Umber
 
-`.github/workflows/ci.yml` deploys `main` and then runs the e2e specs against the site. It reads these repository settings:
+Production uses an [Umber VM](https://github.com/thisismydesign/umber-vm) with Deno.
+CI tests on local Supabase. On `main` it deploys the backend through Cloudflare Access,
+updates the Worker and checks the public site. The VM MUST set `UMBER_PUBLIC_URL` to
+the API origin and `UMBER_SITE_URL` to the site origin.
 
-| Variables               | Secrets                 |
-| ----------------------- | ----------------------- |
-| `SUPABASE_PROJECT_ID`   | `SUPABASE_ACCESS_TOKEN` |
-| `SUPABASE_URL`          | `SUPABASE_DB_PASSWORD`  |
-| `VITE_SUPABASE_URL`     | `SUPABASE_SECRET_KEY`   |
-| `CLOUDFLARE_ACCOUNT_ID` | `VITE_SUPABASE_KEY`     |
-| `PRODUCTION_URL`        | `CLOUDFLARE_API_TOKEN`  |
-| `VANTAGE_TEST_EMAIL`    |                         |
+| Repository variables    | Repository secrets            |
+| ----------------------- | ----------------------------- |
+| `UMBER_API_URL`         | `UMBER_DEPLOY_KEY`           |
+| `UMBER_PUBLISHABLE_KEY` | `TUNNEL_SERVICE_TOKEN_ID`    |
+| `UMBER_KNOWN_HOSTS`     | `TUNNEL_SERVICE_TOKEN_SECRET`|
+| `PRODUCTION_URL`        | `CLOUDFLARE_API_TOKEN`       |
+| `CLOUDFLARE_ACCOUNT_ID` |                               |
 
-`PRODUCTION_URL` is `<site>`. The rest match `.env.example`, or come from the Supabase and Cloudflare dashboards.
+`UMBER_KNOWN_HOSTS` MUST contain one SSH hostname and its pinned host key.
+Access MUST permit only the deploy service token. The SSH key MUST be restricted to the VM deploy command.

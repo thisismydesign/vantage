@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 export const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+export const INTERNAL_URL = Deno.env.get("VANTAGE_INTERNAL_URL") ?? SUPABASE_URL;
 
 // Hosted runtimes list the project's keys as JSON under SUPABASE_*_KEYS; the local CLI will not pass that prefix, so config.toml uses VANTAGE_*_KEYS.
 function projectKey(kind: "PUBLISHABLE" | "SECRET"): string {
@@ -16,4 +17,4 @@ export const PUBLISHABLE_KEY = projectKey("PUBLISHABLE");
 export const SECRET_KEY = projectKey("SECRET");
 
 /** Row security does not apply to the secret key, so every query scopes to the caller itself. */
-export const db = createClient(SUPABASE_URL, SECRET_KEY, { auth: { persistSession: false } });
+export const db = createClient(INTERNAL_URL, SECRET_KEY, { auth: { persistSession: false } });

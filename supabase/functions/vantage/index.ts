@@ -8,7 +8,7 @@ import {
   type OnboardResponse,
 } from "../../../shared/api.ts";
 import { KEY_PREFIX, sha256Hex } from "../../../shared/keys.ts";
-import { db, PUBLISHABLE_KEY, SECRET_KEY, SUPABASE_URL } from "../_shared/db.ts";
+import { db, INTERNAL_URL, PUBLISHABLE_KEY, SECRET_KEY, SUPABASE_URL } from "../_shared/db.ts";
 import { CORS, json, text } from "../_shared/http.ts";
 import { isChartRange, prices } from "../_shared/prices.ts";
 import { HOUR_MS, throttled } from "../_shared/throttle.ts";
@@ -25,7 +25,7 @@ const clientIp = (request: Request) =>
 async function mintSession(email: string) {
   const link = await db.auth.admin.generateLink({ type: "magiclink", email });
   if (link.error) throw new Error(link.error.message);
-  const anon = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: false } });
+  const anon = createClient(INTERNAL_URL, PUBLISHABLE_KEY, { auth: { persistSession: false } });
   const verified = await anon.auth.verifyOtp({
     type: "magiclink",
     token_hash: link.data.properties.hashed_token,
@@ -154,7 +154,7 @@ let restSpec: { at: number; spec: Promise<RestSpec> } | undefined;
 // Supabase serves its generated REST description only to the service role.
 function fetchRestSpec(): Promise<RestSpec> {
   if (restSpec && Date.now() - restSpec.at < REST_SPEC_TTL_MS) return restSpec.spec;
-  const spec = fetch(`${SUPABASE_URL}/rest/v1/`, { headers: { apikey: SECRET_KEY } }).then(
+  const spec = fetch(`${INTERNAL_URL}/rest/v1/`, { headers: { apikey: SECRET_KEY } }).then(
     async (response) => {
       if (!response.ok) throw new Error(`REST description unavailable (${response.status})`);
       return (await response.json()) as RestSpec;
@@ -245,7 +245,7 @@ Deno.serve(async (request) => {
   const origin = local
     ? `${forwarded("proto") ?? "http"}://${forwarded("host")}${forwarded("port") ? `:${forwarded("port")}` : ""}`
     : `https://${url.host}`;
-  const functions = `${origin}/functions/v1`;
+  const functions = `${Deno.env.get("VANTAGE_PUBLIC_URL") ?? origin}/functions/v1`;
   const api: Endpoints = {
     functions,
     base: `${functions}/vantage`,
