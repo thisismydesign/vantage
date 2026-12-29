@@ -22,16 +22,22 @@ pub struct App {
     yahoo: Yahoo,
 }
 
+/// What reqwest encrypts with.
+fn install_tls() {
+    #[expect(deprecated, reason = "the rest of the server uses it too")]
+    let ring = rustls::crypto::ring::default_provider();
+    // Fails only where it is installed already.
+    let _ = ring.install_default();
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,postrust_core=warn,sqlx=warn"));
     tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
-    #[expect(deprecated, reason = "the rest of the server uses it too")]
-    let ring = rustls::crypto::ring::default_provider();
-    ring.install_default().expect("the first to be installed");
+    install_tls();
 
-    let yahoo = Yahoo::new()?;
+    let yahoo = Yahoo::new(yahoo::API)?;
     let app = |context| App { context, yahoo: yahoo.clone() };
     let server = Umber::new(Config::from_env()?)?
         .function("vantage", Access::Public, |context| vantage::router(app(context)))

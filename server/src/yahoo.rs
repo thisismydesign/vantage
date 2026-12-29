@@ -10,10 +10,13 @@ use serde::de::DeserializeOwned;
 
 use crate::fx::Points;
 
-const API: &str = "https://query2.finance.yahoo.com";
+pub const API: &str = "https://query2.finance.yahoo.com";
 
 #[derive(Clone)]
-pub struct Yahoo(Client);
+pub struct Yahoo {
+    client: Client,
+    api: Url,
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub struct Period {
@@ -71,11 +74,11 @@ impl Listing {
 }
 
 impl Yahoo {
-    pub fn new() -> reqwest::Result<Self> {
+    pub fn new(api: &str) -> anyhow::Result<Self> {
         let client = Client::builder()
             .user_agent("Mozilla/5.0 (compatible; vantage)")
             .timeout(Duration::from_secs(15));
-        client.build().map(Self)
+        Ok(Self { client: client.build()?, api: api.parse()? })
     }
 
     pub async fn chart(
@@ -85,7 +88,7 @@ impl Yahoo {
         interval: &str,
         extended_hours: bool,
     ) -> anyhow::Result<Chart> {
-        let mut url = Url::parse(API)?;
+        let mut url = self.api.clone();
         url.path_segments_mut()
             .expect("a web address has a path")
             .extend(["v8", "finance", "chart", symbol]);
@@ -104,7 +107,7 @@ impl Yahoo {
             quotes: Vec<Listing>,
         }
         let url = Url::parse_with_params(
-            &format!("{API}/v1/finance/search"),
+            self.api.join("/v1/finance/search")?.as_str(),
             [
                 ("q", query),
                 ("quotesCount", &count.to_string()),
@@ -118,7 +121,7 @@ impl Yahoo {
     }
 
     async fn get<T: DeserializeOwned>(&self, url: Url) -> anyhow::Result<T> {
-        let answer = self.0.get(url).send().await.context("Yahoo did not answer")?;
+        let answer = self.client.get(url).send().await.context("Yahoo did not answer")?;
         if !answer.status().is_success() {
             bail!("Yahoo responded {}", answer.status().as_u16());
         }

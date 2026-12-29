@@ -105,12 +105,12 @@ async fn history(yahoo: &Yahoo, symbol: &str, now: DateTime<Utc>) -> anyhow::Res
         let points = if bars == Bars::Hourly { chart.by_time() } else { chart.by_day() };
         anyhow::Ok((points, chart.currency))
     };
-    let (daily, weekly, hourly) = tokio::join!(
+    // All or nothing: Yahoo has every bar size of a listing, so one that fails is there again soon, and until then an older history says more than a gap.
+    let (daily, weekly, hourly) = tokio::try_join!(
         fetch(DAILY_DAYS, "1d", Bars::Daily),
         fetch(WEEKLY_DAYS, "1wk", Bars::Weekly),
         fetch(HOURLY_DAYS, "1h", Bars::Hourly),
-    );
-    let [daily, weekly, hourly] = [daily, weekly, hourly].map(Result::unwrap_or_default);
+    )?;
     if [&daily, &weekly, &hourly].iter().all(|(points, _)| points.is_empty()) {
         anyhow::bail!("No history returned");
     }
@@ -206,10 +206,22 @@ impl Series {
 
 const FX: &str = "fx:";
 
+/// How long a history without its exchange rates is kept.
+const UNCONVERTED_TTL: TimeDelta = TimeDelta::minutes(5);
+
 impl Cached {
     fn is_current(&self, symbol: &str, range: Range, now: DateTime<Utc>) -> bool {
-        now - self.fetched_at <= range.ttl()
-            && (range != Range::History || self.is_whole(symbol, now))
+        let ttl = if self.is_converted() { range.ttl() } else { range.ttl().min(UNCONVERTED_TTL) };
+        now - self.fetched_at <= ttl && (range != Range::History || self.is_whole(symbol, now))
+    }
+
+    /// Whether the ranges of a history had exchange rates.
+    fn is_converted(&self) -> bool {
+        let mut ranges = self.data["ranges"].as_object().into_iter().flat_map(Map::values);
+        ranges.all(|range| {
+            let first = |base| &range["converted"][base][0];
+            range["points"][0].is_null() || !BASES.into_iter().any(|base| first(base).is_null())
+        })
     }
 
     /// Rows written by older builds may have another shape or a shorter span.
@@ -369,4 +381,62 @@ pub async fn prices(app: &App, range: Range, list: &List) -> anyhow::Result<Valu
         "fetchedAt": fetched_at,
         "errors": failed,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::{Path, Query};
+    use axum::http::StatusCode;
+    use axum::{Json, Router, routing::get};
+
+    const BAR: DateTime<Utc> = DateTime::from_timestamp(1_792_076_400, 0).unwrap();
+
+    /// Has a listing of one bar, but not in bars of the size `broken`.
+    async fn yahoo_without(broken: &'static str) -> Yahoo {
+        let chart = async move |Path(_): Path<String>,
+                                Query(asked): Query<HashMap<String, String>>| {
+            if asked["interval"] == broken {
+                return Err(StatusCode::BAD_GATEWAY);
+            }
+            Ok(Json(json!({ "chart": { "result": [{
+                "meta": { "currency": "USD", "exchangeTimezoneName": "America/New_York" },
+                "timestamp": [BAR.timestamp()],
+                "indicators": { "quote": [{ "close": [100.0] }] },
+            }] } })))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = Router::new().route("/v8/finance/chart/{symbol}", get(chart));
+        tokio::spawn(async { axum::serve(listener, router).await });
+        crate::install_tls();
+        Yahoo::new(&format!("http://{address}")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_history_that_lacks_a_bar_size_is_an_error_rather_than_a_gap() {
+        let now = BAR + TimeDelta::days(1);
+        let whole = history(&yahoo_without("none").await, "NVDA", now).await.unwrap();
+        assert!(whole.ranges.iter().all(|(_, _, points)| points.len() == 1));
+        for broken in ["1h", "1d", "1wk"] {
+            let error = history(&yahoo_without(broken).await, "NVDA", now).await.err();
+            assert_eq!(error.unwrap().to_string(), "Yahoo responded 502", "{broken}");
+        }
+    }
+
+    #[test]
+    fn a_history_without_its_exchange_rates_is_soon_fetched_again() {
+        let now = Utc::now();
+        let is_current = |minutes, points: Value, eur: Value| {
+            let year = json!({ "points": points, "converted": { "EUR": eur, "USD": [100.0] } });
+            let data = json!({ "ranges": { "1y": year } });
+            let row = Cached { fetched_at: now - TimeDelta::minutes(minutes), data };
+            row.is_current("NVDA", Range::History, now)
+        };
+        let points = json!([["2026-10-15", 100.0]]);
+        assert!(is_current(300, points.clone(), json!([90.0])));
+        assert!(is_current(4, points.clone(), json!([null])));
+        assert!(!is_current(6, points, json!([null])));
+        assert!(is_current(300, json!([]), json!([])));
+    }
 }

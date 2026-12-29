@@ -1,10 +1,12 @@
 use anyhow::{Context as _, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::time::{Instant, timeout_at};
 use umber::{Caller, Context, sqlx};
 use uuid::Uuid;
 
 use crate::App;
+use crate::yahoo::Yahoo;
 
 /// Id and label.
 type Theme = (String, String);
@@ -144,8 +146,13 @@ pub async fn add_group(context: &Context, owner: Uuid, group: GroupInput) -> any
 }
 
 /// Symbol and name of the listing that fits best.
-async fn resolve(app: &App, query: &str) -> anyhow::Result<(String, String)> {
-    let listings = app.yahoo.search(query, 6).await?;
+async fn resolve(
+    yahoo: &Yahoo,
+    query: &str,
+    deadline: Instant,
+) -> anyhow::Result<(String, String)> {
+    let listings = timeout_at(deadline, yahoo.search(query, 6)).await;
+    let listings = listings.context("Yahoo took too long to look it up")??;
     let exact = listings.iter().find(|listing| listing.symbol.eq_ignore_ascii_case(query));
     let pick = exact
         .or_else(|| listings.iter().find(|listing| listing.kind != "ETF"))
@@ -154,13 +161,19 @@ async fn resolve(app: &App, query: &str) -> anyhow::Result<(String, String)> {
     Ok((pick.symbol.clone(), pick.name().into()))
 }
 
-pub async fn add_item(app: &App, owner: Uuid, item: ItemInput) -> anyhow::Result<()> {
+/// Looks up what the item leaves out, up to the deadline.
+pub async fn add_item(
+    app: &App,
+    owner: Uuid,
+    item: ItemInput,
+    deadline: Instant,
+) -> anyhow::Result<()> {
     let ticker = item.ticker.trim().to_uppercase();
     ensure!(!ticker.is_empty(), "An item needs a ticker.");
     let (symbol, name) = match (given(item.symbol), given(item.name)) {
         (Some(symbol), Some(name)) => (symbol, name),
         (symbol, name) => {
-            let found = resolve(app, symbol.as_deref().unwrap_or(&ticker)).await?;
+            let found = resolve(&app.yahoo, symbol.as_deref().unwrap_or(&ticker), deadline).await?;
             (symbol.unwrap_or(found.0), name.unwrap_or(found.1))
         }
     };
@@ -186,6 +199,8 @@ pub async fn add_item(app: &App, owner: Uuid, item: ItemInput) -> anyhow::Result
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -193,5 +208,18 @@ mod tests {
         assert_eq!(slug("AI infrastructure"), "ai-infrastructure");
         assert_eq!(slug(" Robotics / EV! "), "robotics-ev");
         assert_eq!(slug("…"), "");
+    }
+
+    #[tokio::test]
+    async fn a_lookup_ends_at_the_deadline() {
+        // Takes connections and never answers.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        crate::install_tls();
+        let yahoo = Yahoo::new(&format!("http://{}", silent.local_addr().unwrap())).unwrap();
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(50);
+        let error = resolve(&yahoo, "NVDA", deadline).await.unwrap_err();
+        assert_eq!(error.to_string(), "Yahoo took too long to look it up");
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

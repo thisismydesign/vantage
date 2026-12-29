@@ -1,6 +1,7 @@
 //! Public: docs, onboarding, agent-key exchange, and prices for symbols a signed-out caller names.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Query, State};
@@ -12,6 +13,7 @@ use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use tokio::time::Instant;
 use umber::{Caller, ClientAddr, Context, generate_key, sqlx};
 use uuid::Uuid;
 
@@ -26,6 +28,8 @@ const MIN_PASSWORD_LENGTH: usize = 8;
 const MAX_GROUPS: usize = 30;
 /// Each without a symbol costs a Yahoo search.
 const MAX_ITEMS: usize = 100;
+/// For all searches of a sign-up. Cloudflare gives up on an answer after 100 seconds, and the credentials are in it.
+const LOOKUP_TIME: Duration = Duration::from_secs(45);
 /// Mirrored in shared/keys.ts.
 const KEY_PREFIX: &str = "vk_";
 
@@ -281,10 +285,11 @@ async fn account(
             warnings.push(format!("group {label}: {error}"));
         }
     }
+    let deadline = Instant::now() + LOOKUP_TIME;
     for item in items {
         let ticker = item["ticker"].as_str().unwrap_or_default().to_owned();
         let added = match ItemInput::deserialize(item) {
-            Ok(item) => add_item(app, owner, item).await,
+            Ok(item) => add_item(app, owner, item, deadline).await,
             Err(error) => Err(error.into()),
         };
         if let Err(error) = added {
