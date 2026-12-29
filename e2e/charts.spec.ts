@@ -20,9 +20,14 @@ test("a held finger scrubs the chart without scrolling the page", async ({ page 
   const tooltip = chart.locator(".recharts-tooltip-wrapper");
   const scrollY = () => page.evaluate(() => window.scrollY);
 
-  const plot = chart.locator(".recharts-area-area[d]").first();
-  await expect(plot).toBeVisible();
-  const prices = (await plot.boundingBox())!;
+  const plots = chart.locator(".recharts-area-area[d]");
+  await expect(plots.first()).toBeVisible();
+  // Pre-market and regular hours are plots of their own, and just after an opening the latter has a single bar.
+  const prices = await plots.evaluateAll((all) => {
+    const boxes = all.map((plot) => plot.getBoundingClientRect()).filter((box) => box.width > 0);
+    const left = Math.min(...boxes.map((box) => box.left));
+    return { x: left, width: Math.max(...boxes.map((box) => box.right)) - left };
+  });
   const x = prices.x + prices.width * 0.3;
   const y = box.y + box.height / 2;
   const below = box.y + box.height + 120;
