@@ -20,7 +20,10 @@ test("a held finger scrubs the chart without scrolling the page", async ({ page 
   const tooltip = chart.locator(".recharts-tooltip-wrapper");
   const scrollY = () => page.evaluate(() => window.scrollY);
 
-  const x = box.x + box.width * 0.3;
+  const plot = chart.locator(".recharts-area-area[d]").first();
+  await expect(plot).toBeVisible();
+  const prices = (await plot.boundingBox())!;
+  const x = prices.x + prices.width * 0.3;
   const y = box.y + box.height / 2;
   const below = box.y + box.height + 120;
   const top = await scrollY();
@@ -28,7 +31,7 @@ test("a held finger scrubs the chart without scrolling the page", async ({ page 
   await expect(tooltip).toBeVisible();
   const first = (await tooltip.textContent())!;
   await finger("touchMove", x + 10, below);
-  await finger("touchMove", x + 80, below);
+  await finger("touchMove", prices.x + prices.width * 0.8, below);
   await expect(tooltip).not.toHaveText(first);
   await finger("touchMove", box.x + box.width + 20, below);
   await expect(tooltip).toBeVisible();

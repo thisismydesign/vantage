@@ -42,9 +42,16 @@ export function TouchScrub({ children }: { children: ReactNode }) {
       timer = window.setTimeout(() => {
         const element = root.querySelector(".recharts-wrapper");
         if (!element) return;
-        const plot = element.querySelector(PLOT) ?? element;
-        const { left, right, top, height } = plot.getBoundingClientRect();
-        chart = { element, left: left + 1, right: right - 1, middle: top + height / 2 };
+        const plots = Array.from(element.querySelectorAll(PLOT), (p) =>
+          p.getBoundingClientRect(),
+        ).filter((box) => box.width > 0);
+        if (!plots.length) plots.push(element.getBoundingClientRect());
+        chart = {
+          element,
+          left: Math.min(...plots.map((p) => p.left)) + 1,
+          right: Math.max(...plots.map((p) => p.right)) - 1,
+          middle: plots[0].top + plots[0].height / 2,
+        };
         held = replay(touch);
       }, HOLD_MS);
     };
