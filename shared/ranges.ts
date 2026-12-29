@@ -1,4 +1,4 @@
-// The function cuts each range and the app labels it; both MUST agree on the window.
+// The server cuts each range and the app labels it; server/src/history.rs MUST agree on the window.
 
 import type { HistoryRange } from "./api.ts";
 

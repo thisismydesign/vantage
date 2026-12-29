@@ -24,9 +24,6 @@ jobs:
         with:
           node-version-file: .tool-versions
           cache: pnpm
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version-file: .tool-versions
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
 
@@ -42,9 +39,39 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test
 
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  # The binary that is tested is the one that is deployed.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo build --release --locked
+        working-directory: server
+      - uses: actions/upload-artifact@v7
+        with:
+          name: server
+          path: server/target/release/vantage-server
+
   # A preview build of this commit against a local stack with its own
   # migrations and seed, so schema changes are tested before they deploy.
   e2e:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -53,21 +80,16 @@ jobs:
         with:
           node-version-file: .tool-versions
           cache: pnpm
-      - uses: supabase/setup-cli@v3
+      - uses: actions/download-artifact@v8
         with:
-          version: 2.109.1
-      # GHCR is next to the runners; the default registry, ECR Public, rate-limits shared runner IPs into minutes of retries.
-      # GHCR throttles them too, now and then, mid-pull; images pulled before that stay cached, so a retry finishes the rest.
-      - run: |
-          for attempt in 1 2 3; do
-            supabase start -x studio,imgproxy,postgres-meta,logflare,vector,supavisor,mailpit && exit 0
-            [ "$attempt" -lt 3 ] && sleep $((attempt * 30))
-          done
-          exit 1
-        env:
-          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+          name: server
+          path: server/.bin
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run e2e
+      - run: |
+          chmod +x server/.bin/vantage-server
+          server/run.sh server/.bin/vantage-server &
+          curl -fsS --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:5176/healthz
+          pnpm run e2e
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -76,7 +98,7 @@ jobs:
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: [lint, typecheck, test, e2e]
+    needs: [lint, typecheck, test, server, e2e]
     runs-on: ubuntu-latest
     concurrency: deploy
     env:
@@ -92,7 +114,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - run: bash .github/deploy.sh
+      - uses: actions/download-artifact@v8
+        with:
+          name: server
+          path: server/.bin
+      - run: bash .github/deploy.sh server/.bin/vantage-server
         env:
           UMBER_KNOWN_HOSTS: ${{ vars.UMBER_KNOWN_HOSTS }}
           UMBER_DEPLOY_KEY: ${{ secrets.UMBER_DEPLOY_KEY }}

@@ -4,21 +4,20 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Vantage — hosted watchlist, charts, portfolio and trades on Supabase and Cloudflare.",
+  "description": "Vantage — hosted watchlist, charts, portfolio and trades on Umber and Cloudflare.",
   "packageManager": "pnpm@11.8.0",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "backend": "server/run.sh",
     "dev": "vite app",
     "build": "vite build app",
     "preview": "vite preview app",
-    "db:reset": "supabase db reset && node supabase/seed/dev-account.ts",
     "deploy": "pnpm run build && cd app && wrangler deploy --var SUPABASE_URL:$(node --env-file-if-exists=../.env -p process.env.VITE_SUPABASE_URL)",
-    "supabase:deploy": "supabase db push && supabase functions deploy --use-api",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p app && deno check supabase/functions/vantage/index.ts supabase/functions/watchlist/index.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p app",
     "test": "node --test \"tests/**/*.test.ts\"",
     "e2e": "playwright test"
   },

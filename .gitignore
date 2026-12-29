@@ -3,6 +3,10 @@
 .env.local
 .env.*.local
 
+# Server
+server/target/
+server/.bin/
+
 # Node / JS tooling
 node_modules/
 dist/

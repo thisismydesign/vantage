@@ -1,0 +1,400 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vantage API",
+    "version": "2",
+    "description": "Accounts, sessions and prices. The user's data (watchlist, calendar, news, broker account) is read and written through the Supabase REST API at {{rest}}, described at {{restOpenapi}}, with a session."
+  },
+  "externalDocs": {
+    "description": "The user's data tables",
+    "url": "{{restOpenapi}}"
+  },
+  "servers": [
+    {
+      "url": "{{base}}"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "agentKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An agent key the owner made under Agent keys; exchange it at /token"
+      },
+      "session": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A Supabase access token, valid until the session's expires_at. Refresh it: POST {{tokenRefresh}} with header apikey: {{publishableKey}} and JSON {\"refresh_token\"}."
+      }
+    },
+    "schemas": {
+      "Group": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ]
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "description": "Short name shown on the chart, e.g. CRWD"
+          },
+          "name": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Yahoo Finance symbol; looked up when omitted"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Group ids"
+          }
+        },
+        "required": [
+          "ticker"
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "Store it durably; each refresh returns a replacement to use next time"
+          },
+          "expires_at": {
+            "type": "integer",
+            "description": "Unix seconds"
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "summary": "Prices for named symbols, without a session (rate-limited)",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1d",
+                "24h",
+                "1w",
+                "history"
+              ]
+            }
+          },
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated Yahoo symbols, at most 25"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One price series per symbol"
+          },
+          "400": {
+            "description": "No valid symbols"
+          },
+          "429": {
+            "description": "Too many requests from this address"
+          }
+        }
+      }
+    },
+    "/watchlist": {
+      "servers": [
+        {
+          "url": "{{functions}}"
+        }
+      ],
+      "get": {
+        "summary": "Prices for the user's watchlist, or a symbol lookup",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1d",
+                "24h",
+                "1w",
+                "history"
+              ]
+            }
+          },
+          {
+            "name": "lookup",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Ticker or company name to resolve to Yahoo symbols"
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Groups, items and one price series per item; or lookup results"
+          },
+          "401": {
+            "description": "No session"
+          },
+          "429": {
+            "description": "Too many lookups in the last day"
+          }
+        }
+      }
+    },
+    "/onboard": {
+      "post": {
+        "summary": "Create an account with an email and password, with the default list or the given one",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "description": "The user's choice. Leave it out and Vantage makes one, returned once in the response."
+                  },
+                  "defaults": {
+                    "type": "boolean",
+                    "description": "Seed Vantage's default groups and companies. Defaults to true when no groups or items are given, false otherwise."
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "label"
+                      ]
+                    },
+                    "maxItems": 30
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ticker": {
+                          "type": "string",
+                          "description": "Short name shown on the chart, e.g. CRWD"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "symbol": {
+                          "type": "string",
+                          "description": "Yahoo Finance symbol; looked up when omitted"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Group ids"
+                        }
+                      },
+                      "required": [
+                        "ticker"
+                      ]
+                    },
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created: a session for the agent. The user signs in on the site with the email and password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string"
+                    },
+                    "password": {
+                      "type": "string",
+                      "description": "Only when Vantage made it. Give it to the user; it is not shown again."
+                    },
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "access_token": {
+                          "type": "string"
+                        },
+                        "refresh_token": {
+                          "type": "string",
+                          "description": "Store it durably; each refresh returns a replacement to use next time"
+                        },
+                        "expires_at": {
+                          "type": "integer",
+                          "description": "Unix seconds"
+                        }
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "api": {
+                      "type": "object",
+                      "description": "Every endpoint the agent needs"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No valid email, a password that is too short, or too long a list"
+          },
+          "409": {
+            "description": "The email already has an account: the user signs in on the site and can make an agent key there"
+          }
+        }
+      }
+    },
+    "/token": {
+      "post": {
+        "summary": "Exchange an agent key for a session",
+        "security": [
+          {
+            "agentKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A session for the key's owner; exchange the key again once it expires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "access_token": {
+                          "type": "string"
+                        },
+                        "refresh_token": {
+                          "type": "string",
+                          "description": "Store it durably; each refresh returns a replacement to use next time"
+                        },
+                        "expires_at": {
+                          "type": "integer",
+                          "description": "Unix seconds"
+                        }
+                      }
+                    },
+                    "api": {
+                      "type": "object",
+                      "description": "Every endpoint the agent needs"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown or revoked key"
+          },
+          "429": {
+            "description": "Too many attempts from this address"
+          }
+        }
+      }
+    },
+    "/rest-openapi.json": {
+      "get": {
+        "summary": "Supabase's generated OpenAPI document for the watchlist tables",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 2 (Swagger) from PostgREST"
+          }
+        }
+      }
+    },
+    "/agent": {
+      "get": {
+        "summary": "Instructions for an agent working with Vantage",
+        "responses": {
+          "200": {
+            "description": "Markdown"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "This document",
+        "responses": {
+          "200": {
+            "description": "OpenAPI"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,24 +1,16 @@
 import { dirname, relative, resolve } from "node:path";
 import type { Rule } from "eslint";
 
-// Each side imports only itself and shared/, so neither depends on the other's internals. shared/ imports nothing and uses no runtime's own globals: it must load in the browser, Deno and Node alike. Tooling elsewhere may import anything.
+// The app imports only itself and shared/, not the tooling around it. shared/ imports nothing and uses no runtime's own globals: it must load in the browser and Node alike. Tooling elsewhere may import anything.
 
 const ROOT = resolve(import.meta.dirname, "..");
 const ALIASES: Record<string, string> = { "@shared/": "shared/" };
 const ALLOWED: Record<string, string[]> = {
   app: ["app", "shared"],
-  "supabase/functions": ["supabase/functions", "shared"],
   shared: ["shared"],
 };
 
-const RUNTIME_GLOBALS = new Set([
-  "Deno",
-  "process",
-  "Buffer",
-  "window",
-  "document",
-  "localStorage",
-]);
+const RUNTIME_GLOBALS = new Set(["process", "Buffer", "window", "document", "localStorage"]);
 
 const zoneOf = (path: string) =>
   Object.keys(ALLOWED).find((zone) => path === zone || path.startsWith(`${zone}/`));
@@ -36,7 +28,7 @@ const rule: Rule.RuleModule = {
     type: "problem",
     messages: {
       crossing: "{{from}}/ MUST NOT import {{to}}; put what both sides need in shared/.",
-      portable: "shared/ MUST NOT use {{name}}; it runs in the browser, Deno and Node.",
+      portable: "shared/ MUST NOT use {{name}}; it runs in the browser and Node.",
     },
     schema: [],
   },

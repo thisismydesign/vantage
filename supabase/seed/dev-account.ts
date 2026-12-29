@@ -1,4 +1,4 @@
-// Gives the account `pnpm run dev` signs in as the demo data, as rows; replaces it if it exists. `pnpm run db:reset` runs it after the reset.
+// Gives the account `pnpm run dev` signs in as the demo data, as rows; replaces it if it exists. Needs `pnpm run backend` running.
 
 import { createClient } from "@supabase/supabase-js";
 import { demoRows } from "../../app/src/lib/demo/data.ts";

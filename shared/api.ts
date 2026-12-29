@@ -1,4 +1,4 @@
-// The vantage function's requests and responses.
+// The server's requests and responses; server/src/ mirrors them.
 
 export type BaseCurrency = "EUR" | "USD";
 export const BASES: BaseCurrency[] = ["EUR", "USD"];
@@ -93,7 +93,7 @@ export type ListItem = {
 
 export type ApiSession = { access_token: string; refresh_token: string; expires_at?: number };
 
-/** `POST /onboard`: a new account. Without a password, the function makes one. */
+/** `POST /onboard`: a new account. Without a password, the server makes one. */
 export type OnboardRequest = {
   email: string;
   password?: string;
@@ -103,7 +103,7 @@ export type OnboardRequest = {
 };
 export type OnboardResponse = {
   email: string;
-  /** Only when the function made it; the user signs in with it. */
+  /** Only when the server made it; the user signs in with it. */
   password?: string;
   session: ApiSession;
   warnings: string[];
